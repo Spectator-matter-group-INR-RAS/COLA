@@ -25,7 +25,7 @@ project(
 
 option(BUILD_TESTING "Run tests on build" OFF)
 
-add_subdirectory(tinyxml2)
+add_subdirectory(yaml-cpp)
 
 add_library(COLA SHARED COLA.cc)
 
@@ -36,7 +36,7 @@ target_include_directories(
                 "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/COLA>" $<INSTALL_INTERFACE:include>
 )
 
-target_link_libraries(COLA PRIVATE tinyxml2)
+target_link_libraries(COLA PRIVATE yaml-cpp::yaml-cpp)
 
 # Public headers for proper target installation
 set(COLA_PUBLIC_HEADERS "COLA.hh" "COLA/EventData.hh" "COLA/LorentzVector.hh")
@@ -104,5 +104,5 @@ if (NOT DEFINED ENV{COLA_FETCH_MODE})
     endif ()
 
     include(cmake/COLAQualityTools.cmake)
-    setup_cola_quality_tools(EXCLUDE_PATTERNS ".*/tinyxml2/.*")
+    setup_cola_quality_tools(EXCLUDE_PATTERNS ".*/yaml-cpp/.*")
 endif ()

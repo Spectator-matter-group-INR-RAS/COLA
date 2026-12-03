@@ -23,7 +23,7 @@
 #include "EventData.hh"
 
 #include <dlfcn.h>
-#include <tinyxml2.h>
+#include <yaml-cpp/yaml.h>
 
 #include <cstdlib>
 #include <filesystem>
@@ -43,20 +43,20 @@ using namespace std::string_view_literals;
 namespace {
   const std::string filter_name_attribute = "name";
 
-  std::unordered_map<std::string, std::string> CollectAttributes(const tinyxml2::XMLElement* element) {
+  std::unordered_map<std::string, std::string> CollectAttributes(const YAML::Node& node) {
     std::unordered_map<std::string, std::string> params;
 
-    for (const auto* attribute = element->FirstAttribute(); attribute != nullptr; attribute = attribute->Next()) {
-      params.emplace(attribute->Name(), attribute->Value());
+    for (const auto& iter : node) {
+      params.emplace(iter.first.as<std::string>(), iter.second.as<std::string>());
     }
 
     return params;
   }
 
   std::unique_ptr<cola::VFilter> CreateFilterFromNode(
-      const tinyxml2::XMLElement* element,
+      const YAML::Node& node,
       const std::unordered_map<std::string, std::unique_ptr<cola::VFactory>>& factory_map) {
-    auto params = CollectAttributes(element);
+    auto params = CollectAttributes(node);
 
     const auto filter_name = std::move(params.at(filter_name_attribute));
     params.erase(filter_name_attribute);
@@ -135,70 +135,55 @@ namespace cola {
   }
 
   FilterEnsemble MetaProcessor::Parse(const std::string& file_name) const {
-    using namespace tinyxml2;
-    std::cout << "Parsing XML file:" << '\n';
-    tinyxml2::XMLDocument file;
-    auto code = file.LoadFile(file_name.c_str());
-    if (code != tinyxml2::XML_SUCCESS) {
-      throw std::runtime_error("ERROR in MetaProcessor: Couldn't open file `" + file_name +
-                               "`.\nError code (tinyxml2): " + std::to_string(code));
-    }
-
-    return BuildFilterEnsemble(file);
+    std::cout << "Parsing YAML file:" << '\n';
+    YAML::Node node = YAML::LoadFile(file_name);
+    return BuildFilterEnsemble(node);
   }
 
   FilterEnsemble MetaProcessor::Parse(std::istream& contents) const {
-    tinyxml2::XMLDocument document;
-    auto str = ReadAll(contents);
-    auto code = document.Parse(str.c_str());
-    if (code != tinyxml2::XML_SUCCESS) {
-      throw std::runtime_error("ERROR in MetaProcessor: bad XML file.\nError code (tinyxml2): " + std::to_string(code));
-    }
-
-    return BuildFilterEnsemble(document);
+    YAML::Node node = YAML::Load(contents);
+    return BuildFilterEnsemble(node);
   }
 
-  FilterEnsemble MetaProcessor::BuildFilterEnsemble(const tinyxml2::XMLDocument& document) const {
-    using namespace tinyxml2;
+  FilterEnsemble MetaProcessor::BuildFilterEnsemble(const YAML::Node& node) const {
+    using namespace YAML;
+
     std::unique_ptr<VGenerator> generator;
     std::vector<std::unique_ptr<VConverter>> converters;
     std::unique_ptr<VWriter> writer;
 
-    for (const auto* elem = document.RootElement()->FirstChildElement(); elem != nullptr;
-         elem = elem->NextSiblingElement()) {
-      if (elem->Name() == "generator"sv) {
-        if (generator != nullptr) {
-          throw std::runtime_error("Found multiple generators");
+    if(node.Type() != NodeType::Map) {
+      throw std::runtime_error("ERROR in MetaProcessor: Root element must be a map.");
+    }
+
+    if(node["generator"]) {
+        if(node["generator"].Type() != NodeType::Map) {
+            throw std::runtime_error("ERROR in MetaProcessor: 'generator' element must be a map.");
         }
-        generator = DynamicPointerCast<VGenerator>(CreateFilterFromNode(elem, generator_map_));
-        continue;
-      }
-      if (generator == nullptr) {
-        throw std::runtime_error("Exactly one generator must be described first");
-      }
-      if (writer != nullptr) {
-        throw std::runtime_error("Exactly one writer must be described last");
-      }
-
-      if (elem->Name() == "converter"sv) {
-        converters.emplace_back(DynamicPointerCast<VConverter>(CreateFilterFromNode(elem, converter_map_)));
-        continue;
-      }
-
-      if (elem->Name() == "writer"sv) {
-        writer = DynamicPointerCast<VWriter>(CreateFilterFromNode(elem, writer_map_));
-        continue;
-      }
-
-      throw std::runtime_error(std::string("Unknown node: ") + elem->Name());
+        generator = DynamicPointerCast<VGenerator>(CreateFilterFromNode(node["generator"], generator_map_));
+    } else {
+        throw std::runtime_error("ERROR in MetaProcessor: No 'generator' element found.");
     }
 
-    if (generator == nullptr) {
-      throw std::runtime_error("No generator found");
+    if(node["converters"]) {
+        if(node["converters"].Type() != NodeType::Sequence) {
+            throw std::runtime_error("ERROR in MetaProcessor: 'converters' element must be a sequence.");
+        }
+        for(const auto& converter_node : node["converters"]) {
+            if(converter_node.Type() != NodeType::Map) {
+                throw std::runtime_error("ERROR in MetaProcessor: Each element in 'converters' sequence must be a map.");
+            }
+            converters.emplace_back(DynamicPointerCast<VConverter>(CreateFilterFromNode(converter_node, converter_map_)));
+        }
     }
 
-    if (writer == nullptr) {
-      throw std::runtime_error("No writer found");
+    if(node["writer"]) {
+        if(node["writer"].Type() != NodeType::Map) {
+            throw std::runtime_error("ERROR in MetaProcessor: 'writer' element must be a map.");
+        }
+        writer = DynamicPointerCast<VWriter>(CreateFilterFromNode(node["writer"], writer_map_));
+    } else {
+        throw std::runtime_error("ERROR in MetaProcessor: No 'writer' element found.");
     }
 
     return {

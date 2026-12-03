@@ -32,9 +32,9 @@
 #include <utility>
 #include <vector>
 
-namespace tinyxml2 {
-  class XMLDocument;
-}  // namespace tinyxml2
+namespace YAML {
+  class Node;
+}  // namespace YAML
 
 namespace cola {
   /** \defgroup Interface Pure abstract classes used for dependency injection.
@@ -283,7 +283,7 @@ namespace cola {
     FactoryMap converter_map_;
     FactoryMap writer_map_;
 
-    FilterEnsemble BuildFilterEnsemble(const tinyxml2::XMLDocument& document) const;
+    FilterEnsemble BuildFilterEnsemble(const YAML::Node& node) const;
 
     void RegisterGenerator(std::unique_ptr<VFactory>&& factory, const std::string& name) {
       generator_map_.emplace(name, std::move(factory));
